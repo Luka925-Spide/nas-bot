@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NAS-Bot · Papertrading-Bot für den Nasdaq 100</title>
+<meta name="description" content="Regelbasierter Papertrading-Bot für den Nasdaq 100 mit Backtest im Browser.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f8fa,#0f1216);--card:light-dark(#fff,#171b21);--ink:light-dark(#141a22,#e7ecf2);--mut:light-dark(#5b6675,#97a3b3);--line:light-dark(#e2e6ec,#2a313b);--acc:light-dark(#1f6feb,#4b8ef5);--gut:light-dark(#1a7f37,#3fb950);--schlecht:light-dark(#cf222e,#f85149)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 18px 48px}
+h1{font-size:clamp(24px,3.4vw,32px);margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 20px}
+.leiste{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
+button,label.knopf{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:8px;cursor:pointer}
+button.an{border-color:var(--acc);color:var(--acc)}
+label.knopf input{display:none}
+.quelle{color:var(--mut);font-size:14px}
+.kacheln{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.k span{display:block;color:var(--mut);font-size:13px}
+.k b{font-size:22px;font-variant-numeric:tabular-nums}
+.karte{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px}
+.karte h2{font-size:17px;margin:0 0 10px}
+svg{width:100%;height:auto;display:block}
+.legende{display:flex;gap:16px;font-size:13px;color:var(--mut);margin-top:6px}
+.legende i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:6px}
+.tab{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.tab th,.tab td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+.tab td.r,.tab th.r{text-align:right}
+.plus{color:var(--gut)}.minus{color:var(--schlecht)}
+.hinweis{background:light-dark(#fff8e1,#2a2410);border:1px solid light-dark(#f0d98a,#5c4d1a);border-radius:10px;padding:10px 14px;font-size:14px;margin-bottom:16px}
+details summary{cursor:pointer;font-weight:600}
+.scroll{overflow-x:auto}
+@media(max-width:700px){.kacheln{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main>
+  <h1>NAS-Bot</h1>
+  <p class="sub">Regelbasierter Papertrading-Bot für den Nasdaq 100. Nur Spielgeld, kein echter Handel.</p>
+
+  <div class="leiste">
+    <button id="bBeispiel" class="an">Beispieldaten</button>
+    <label class="knopf">Eigene CSV laden<input id="datei" type="file" accept=".csv,text/csv"></label>
+    <span class="quelle" id="quelle"></span>
+  </div>
+
+  <div class="hinweis" id="hinweis"></div>
+
+  <div class="kacheln">
+    <div class="k"><span>Konto am Ende</span><b id="kKonto">n/a</b></div>
+    <div class="k"><span>Bot</span><b id="kBot">n/a</b></div>
+    <div class="k"><span>Nasdaq im Vergleich</span><b id="kMarkt">n/a</b></div>
+    <div class="k"><span>Max. Drawdown</span><b id="kDD">n/a</b></div>
+    <div class="k"><span>Trades</span><b id="kTrades">n/a</b></div>
+    <div class="k"><span>Trefferquote</span><b id="kQuote">n/a</b></div>
+    <div class="k"><span>Profitfaktor</span><b id="kPF">n/a</b></div>
+    <div class="k"><span>Zeitraum</span><b id="kZeit" style="font-size:15px">n/a</b></div>
+  </div>
+
+  <div class="karte">
+    <h2>Konto gegen Kaufen und Halten</h2>
+    <svg id="chart" viewBox="0 0 900 260" role="img" aria-label="Kontoverlauf"></svg>
+    <div class="legende"><span><i style="background:var(--acc)"></i>Bot</span><span><i style="background:var(--mut)"></i>Nasdaq 100 gekauft und gehalten</span></div>
+  </div>
+
+  <div class="karte">
+    <h2>Trades</h2>
+    <div class="scroll"><table class="tab">
+      <thead><tr><th>#</th><th>Richtung</th><th>Einstieg</th><th>Ausstieg</th><th class="r">Stück</th><th>Grund</th><th class="r">Ergebnis</th></tr></thead>
+      <tbody id="zeilen"></tbody>
+    </table></div>
+  </div>
+
+  <details class="karte">
+    <summary>Regeln des Bots</summary>
+    <ul>
+      <li>Long: EMA 20 über EMA 50, RSI 14 zwischen 55 und 75, Schluss über dem Hoch der letzten 3 Kerzen. Short genau umgekehrt, RSI zwischen 25 und 45.</li>
+      <li>Ausgeführt wird zum Eröffnungskurs der nächsten Kerze, nie zu einem Kurs, den der Bot schon kennt.</li>
+      <li>Risiko: höchstens 1 % vom Konto pro Trade. Die Position ist nie größer als das Konto (kein Hebel).</li>
+      <li>Stop 1,5 ATR, Ziel 3 ATR, ab +1,5 ATR wandert der Stop auf Einstand.</li>
+      <li>Kein Trade länger als 10 Handelstage. Keine neuen Trades, wenn die Schwankung mehr als doppelt so hoch ist wie im Schnitt.</li>
+      <li>Spread und Gebühren: 0,02 % bei jedem Kauf und Verkauf. Startkapital 140.000 $ Spielgeld.</li>
+    </ul>
+    <p>CSV-Format wie bei Alpha Vantage: <code>timestamp,open,high,low,close,volume</code>, eine Zeile pro Tag.</p>
+  </details>
+</main>
+
+<script src="nasbot.js"></script>
+<script src="daten.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var nf = function (x, s) { return x == null ? 'n/a' : x.toLocaleString('de-DE', { minimumFractionDigits: s, maximumFractionDigits: s }); };
+  var vz = function (x) { return (x > 0 ? '+' : '') + nf(x, 2) + ' %'; };
+
+  function backtest(kerzen) {
+    var alt = NASBOT.CFG.liveStart;
+    NASBOT.CFG.liveStart = '9999-12-31';
+    try {
+      var b = NASBOT.saeubern(kerzen), erg = NASBOT.berechne(b);
+      return { b: b, bilanz: erg.probe_summary[0] || null, trades: erg.probe_trades, konto: erg.probe_konto };
+    } finally { NASBOT.CFG.liveStart = alt; }
+  }
+
+  function zeichne(r) {
+    var svg = $('chart'), W = 900, H = 260, P = 34;
+    if (!r.konto.length) { svg.innerHTML = ''; return; }
+    var start = NASBOT.CFG.startkapital, basis = r.konto[0].kurs;
+    var bot = r.konto.map(function (k) { return k.konto / start; });
+    var markt = r.konto.map(function (k) { return k.kurs / basis; });
+    var alle = bot.concat(markt), min = Math.min.apply(null, alle), max = Math.max.apply(null, alle);
+    if (max - min < 0.02) { max += 0.01; min -= 0.01; }
+    var x = function (i) { return P + i * (W - 2 * P) / Math.max(1, bot.length - 1); };
+    var y = function (v) { return H - P - (v - min) * (H - 2 * P) / (max - min); };
+    var linie = function (w) { return w.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); }).join(''); };
+    var g = '';
+    [min, 1, max].forEach(function (v) {
+      if (v < min || v > max) return;
+      g += '<line x1="' + P + '" x2="' + (W - P) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--line)"/>' +
+        '<text x="2" y="' + (y(v) + 4) + '" font-size="11" fill="var(--mut)">' + vz((v - 1) * 100).replace(' %', '%') + '</text>';
+    });
+    g += '<path d="' + linie(markt) + '" fill="none" stroke="var(--mut)" stroke-width="1.5"/>';
+    g += '<path d="' + linie(bot) + '" fill="none" stroke="var(--acc)" stroke-width="2.2"/>';
+    svg.innerHTML = g;
+  }
+
+  function zeige(kerzen, quelle, istBeispiel) {
+    var r = backtest(kerzen);
+    $('quelle').textContent = quelle;
+    $('hinweis').textContent = istBeispiel
+      ? 'Erfundene Kurse mit eingebauten Trends. Darauf sieht jeder Trendfolge-Bot zu gut aus. Aussagekräftig sind nur echte Kurse.'
+      : 'Echte Kurse. Wenige Trades sagen trotzdem wenig: Erst ab vielen Trades über verschiedene Marktphasen wird es interessant.';
+    var bl = r.bilanz;
+    if (!bl) {
+      ['kKonto', 'kBot', 'kMarkt', 'kDD', 'kTrades', 'kQuote', 'kPF', 'kZeit'].forEach(function (id) { $(id).textContent = 'n/a'; });
+      $('hinweis').textContent = 'Zu wenige Kerzen: Der Bot braucht mehr als ' + NASBOT.WARMUP + ' Tage Vorlauf.';
+      $('zeilen').innerHTML = ''; zeichne({ konto: [] }); return;
+    }
+    $('kKonto').textContent = nf(bl.konto, 0) + ' $';
+    $('kBot').textContent = vz(bl.gewinn_pct);
+    $('kBot').className = bl.gewinn_pct >= 0 ? 'plus' : 'minus';
+    $('kMarkt').textContent = vz(bl.markt_pct);
+    $('kDD').textContent = nf(bl.max_dd_pct, 2) + ' %';
+    $('kTrades').textContent = bl.trades;
+    $('kQuote').textContent = bl.trefferquote == null ? 'n/a' : bl.trefferquote + ' %';
+    $('kPF').textContent = nf(bl.profitfaktor, 2);
+    var kurz = function (t) { return t.slice(8, 10) + '.' + t.slice(5, 7) + '.' + t.slice(2, 4); };
+    $('kZeit').textContent = kurz(r.b[NASBOT.WARMUP].t) + ' bis ' + kurz(r.b[r.b.length - 1].t);
+    var tb = $('zeilen');
+    tb.textContent = '';
+    r.trades.forEach(function (t) {
+      var tr = document.createElement('tr');
+      [t.nr, t.richtung, t.einstieg_t, t.ausstieg_t, t.stueck, t.grund, nf(t.ergebnis, 2) + ' $'].forEach(function (w, i) {
+        var td = document.createElement('td');
+        td.textContent = w;
+        if (i === 4 || i === 6) td.className = 'r';
+        if (i === 6) td.className += t.ergebnis >= 0 ? ' plus' : ' minus';
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    zeichne(r);
+  }
+
+  $('bBeispiel').addEventListener('click', function () {
+    this.classList.add('an');
+    zeige(DATEN.beispielKurse(500, 7), 'Erfundene Beispieldaten', true);
+  });
+  $('datei').addEventListener('change', function (e) {
+    var f = e.target.files[0];
+    if (!f) return;
+    f.text().then(function (text) {
+      try {
+        $('bBeispiel').classList.remove('an');
+        zeige(DATEN.leseCSV(text), f.name, false);
+      } catch (err) { $('hinweis').textContent = err.message; }
+    });
+  });
+  zeige(DATEN.beispielKurse(500, 7), 'Erfundene Beispieldaten', true);
+})();
+</script>
+</body>
+</html>

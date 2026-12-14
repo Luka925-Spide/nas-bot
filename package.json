@@ -1,0 +1,13 @@
+{
+  "name": "nas-bot",
+  "version": "1.0.0",
+  "description": "Regelbasierter Papertrading-Bot für den Nasdaq 100 mit Backtest",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test",
+    "backtest": "node backtest.js",
+    "kurse": "node kurse_holen.js"
+  }
+}
